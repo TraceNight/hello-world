@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <title>温州9路公交车实时线路</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: "Microsoft YaHei", 微软雅黑, sans-serif;
+        }
+        body {
+            background-color: #f5f5f5;
+            padding: 15px 10px;
+            overflow-x: hidden;
+            overflow-y: hidden;
+        }
+        .header {
+            text-align: center;
+            margin-bottom: 15px;
+            position: absolute;
+            top: 15px;
+            left: 0;
+            right: 0;
+            z-index: 10;
+        }
+        .header h1 {
+            color: #165DFF;
+            font-size: 18px;
+            font-weight: bold;
+            margin-bottom: 6px;
+        }
+        /* 行驶方向指示器 + 箭头动画 */
+        .direction-indicator {
+            font-size: 12px;
+            color: #333;
+            margin-bottom: 6px;
+            padding: 3px 10px;
+            background-color: #e8f3ff;
+            border-radius: 20px;
+            display: inline-block;
+            border: 1px solid #165DFF;
+        }
+        .direction-text {
+            font-weight: bold;
+            color: #165DFF;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .arrow {
+            width: 0;
+            height: 0;
+            border-top: 4px solid transparent;
+            border-bottom: 4px solid transparent;
+            border-left: 6px solid #165DFF;
+            animation: arrowMove 1s infinite alternate;
+        }
+        @keyframes arrowMove {
+            from { transform: translateX(0); }
+            to { transform: translateX(5px); }
+        }
+        .update-time {
+            font-size: 11px;
+            color: #666;
+            margin-bottom: 5px;
+            line-height: 1.3;
+        }
+        .refresh-tip {
+            font-size: 10px;
+            color: #FF7D00;
+            margin-bottom: 4px;
+        }
+        .btn-group {
+            display: flex;
+            justify-content: center;
+            gap: 8px;
+            margin-bottom: 8px;
+        }
+        .reverse-btn, .refresh-btn {
+            padding: 8px 16px;
+            background-color: #165DFF;
+            color: #fff;
+            border: none;
+            border-radius: 50px;
+            font-size: 12px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+        .reverse-btn:active, .refresh-btn:active {
+            background-color: #0E42C1;
+            transform: scale(0.98);
+        }
+        .refresh-btn.pause {
+            background-color: #FF4D4F;
+        }
+
+        /* 核心布局 修改 - 移动端+PC端 都左右并排显示 永不堆叠 */
+        .container {
+            width: 100%;
+            height: calc(100vh - 140px);
+            max-width: 100%;
+            margin: 0 auto;
+            display: flex;
+            flex-direction: row;
+            gap: 8px;
+            margin-top: 130px;
+        }
+        .station-left {
+            width: 48%;
+            height: 100%;
+            flex-shrink: 0;
+        }
+        .bus-right {
+            width: 48%;
+            height: 100%;
+            flex-shrink: 0;
+        }
+
+        .station-wrap {
+            width: 100%;
+            overflow-y: auto;
+            overflow-x: hidden;
+            -webkit-overflow-scrolling: touch;
+            scrollbar-width: thin;
+            height: 100%;
+            padding-bottom: 20px;
+        }
+        .station-wrap::-webkit-scrollbar {
+            width: 3px;
+        }
+        .station-wrap::-webkit-scrollbar-thumb {
+            background-color: #165DFF;
+            border-radius: 2px;
+        }
+        .station-list {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 6px;
+            padding: 8px 0;
+            width: 100%;
+        }
+        .station-item {
+            display: flex;
+            flex-direction: row;
+            align-items: center;
+            justify-content: flex-start;
+            width: 95%;
+            background: #ffffff;
+            border-radius: 8px;
+            padding: 8px 10px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+            flex-shrink: 0;
+            transition: all 0.2s ease;
+        }
+        .station-name {
+            font-size: 10px;
+            color: #333333;
+            text-align: left;
+            line-height: 1.4;
+            word-break: break-all;
+            flex: 1;
+        }
+        .station-item.special .station-name {
+            font-size: 14px;
+            font-weight: bold;
+            color: #165DFF;
+        }
+        .station-item.brt {
+            border-left: 3px solid #FF7D00;
+            background-color: #FFF7ED;
+        }
+        .station-item.active {
+            border: 2px solid #165DFF;
+            background-color: #e8f3ff;
+        }
+        .station-item:active {
+            transform: scale(0.98);
+        }
+        .station-line {
+            width: 80%;
+            height: 1px;
+            background-color: #cccccc;
+            flex-shrink: 0;
+            margin: 0 auto;
+        }
+
+        /* 右侧公交信息方块 - 高度满屏 完美显示 */
+        .bus-info-title {
+            font-size: 12px;
+            color: #333;
+            font-weight: bold;
+            text-align: center;
+            padding: 6px;
+            background: #fff;
+	border-radius: 8px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+            margin-bottom: 8px;
+        }
+        .bus-info-wrap {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            padding: 5px;
+            height: calc(100% - 38px);
+            overflow-y: auto;
+            -webkit-overflow-scrolling: touch;
+            scrollbar-width: thin;
+        }
+        .bus-info-wrap::-webkit-scrollbar {
+            width: 3px;
+        }
+        .bus-info-wrap::-webkit-scrollbar-thumb {
+            background-color: #165DFF;
+            border-radius: 2px;
+        }
+        .bus-info-item {
+            background: #fff;
+            border-radius: 6px;
+            padding: 10px 8px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+            text-align: center;
+            transition: all 0.2s ease;
+            width: 100%;
+        }
+        .bus-info-item.near {
+            background-color: #e8f3ff;
+            border: 1px solid #165DFF;
+            transform: scale(1.02);
+        }
+        .bus-info-item.middle {
+            background-color: #f0f7ff;
+        }
+        .bus-info-item.far {
+            background-color: #f5f9ff;
+        }
+        .bus-info-line {
+            font-size: 16px;
+            color: #FF4D4F;
+            font-weight: bold;
+            margin-bottom: 3px;
+        }
+        .bus-info-surplus {
+            font-size: 12px;
+            font-weight: bold;
+            color: #165DFF;
+            margin-bottom: 2px;
+        }
+        .bus-info-travel {
+            font-size: 10px;
+            color: #666;
+            font-style: italic;
+        }
+        .bus-info-time {
+            font-size: 9px;
+            color: #999;
+            margin-top: 2px;
+        }
+        .bus-empty {
+            text-align: center;
+            padding: 15px;
+            color: #666;
+            font-size: 11px;
+            background: #fff;
+            border-radius: 8px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+            flex: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        /* 公交图标动画 */
+        .bus-icons-global {
+            display: flex;
+            flex-direction: row;
+            align-items: center;
+            margin-right: 8px;
+        }
+        .bus-icon-single {
+            font-size: 14px;
+            color: #FF4D4F;
+            animation: busShake 1s infinite alternate;
+            margin: 0 2px;
+        }
+        @keyframes busShake {
+            from { transform: scale(1); }
+            to { transform: scale(1.1); }
+        }
+
+        /* 适配所有移动端机型 核心：永远左右布局 不堆叠 */
+        @media (max-width: 1000px) and (max-height: 800px), (max-width: 768px), (max-width: 480px), (max-width: 375px), (max-width: 320px) {
+            .container {
+                flex-direction: row !important;
+                gap: 6px;
+                height: calc(100vh - 130px);
+                margin-top: 125px;
+            }
+            .station-left, .bus-right {
+                width: 49% !important;
+                height: 100%;
+            }
+            .station-name {font-size:9px;}
+            .station-item.special .station-name {font-size:12px;}
+            .bus-info-line {font-size:14px;}
+            .bus-info-surplus {font-size:11px;}
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>温州9路公交车实时线路</h1>
+        <div class="direction-indicator">
+            当前方向：<span class="direction-text" id="directionText">
+                陡门头首末站
+                <span class="arrow"></span>
+                永中车站首末站
+            </span>
+        </div>
+        <div class="update-time" id="updateTime">正在查询方山头站点实时数据...</div>
+        <div class="refresh-tip" id="refreshTip">✅ 自动刷新中（30秒/次）</div>
+        <div class="btn-group">
+            <button class="reverse-btn" id="reverseBtn">点击换向 ↔</button>
+            <button class="refresh-btn" id="refreshBtn">暂停刷新</button>
+        </div>
+    </div>
+
+    <div class="container">
+        <div class="station-left">
+            <div class="station-wrap">
+                <div class="station-list" id="stationList"></div>
+            </div>
+        </div>
+        <div class="bus-right">
+            <div class="bus-info-title">9路公交实时信息（距离由近到远）</div>
+            <div class="bus-info-wrap" id="busInfoWrap">
+                <div class="bus-empty">正在加载数据...</div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 基础配置
+        const stationData = [
+            '陡门头首末站','华盖山','中山桥','交运置业公司','附二医学院路院区','双井头','文化广场',
+            '时代广场(BRT)','横渎','市中西医结合医院(BRT)','伯爵山庄(BRT)','新城站(BRT)','温州广播电视中心(BRT)',
+            '汤家桥(BRT)','市交运集团(BRT)','上江','汇金锦园(BRT)','名人花园','屿田(BRT)','徐家桥','造船厂',
+            '天鹅湖住宅区北(BRT)','状元(BRT)','前岩(BRT)','茅竹岭','白楼下北','白门台','底岭下','方山头',
+            '河头龙','雄心','永胜','瑶溪','瑶景嘉苑','温州市委党校北','凤凰城','环一北','龙水三小','龙华新村',
+            '龙湾实验中学','朱垟','万达广场南','万达广场东','永中一小','中河路','永中车站首末站'
+        ];
+        const lineStart = stationData[0]; // 陡门头首末站
+        const lineEnd = stationData[stationData.length - 1]; // 永中车站首末站
+        const specialStations = ['方山头', '河头龙'];
+        const defaultStation = '方山头'; // 默认定位站点
+        let currentStations = [...stationData];
+        let isReverse = false;
+        let activeStation = defaultStation; // 初始激活方山头
+        let globalBus9Data = [];
+        const apiBaseUrl = 'https://api.lolimi.cn/API/che/api?city=温州&line=';
+        
+        // 定时刷新配置
+        let refreshInterval = null;
+        const REFRESH_INTERVAL_TIME = 30 * 1000; // 30秒
+        let isRefreshing = true; // 刷新状态标记
+
+        // DOM节点
+        const stationList = document.getElementById('stationList');
+        const reverseBtn = document.getElementById('reverseBtn');
+        const updateTime = document.getElementById('updateTime');
+        const busInfoWrap = document.getElementById('busInfoWrap');
+        const directionText = document.getElementById('directionText');
+        const refreshTip = document.getElementById('refreshTip');
+        const refreshBtn = document.getElementById('refreshBtn');
+
+        // ===================== 接口请求带o=2参数 =====================
+        async function getGlobalBusData(targetStation) {
+            try {
+                let apiUrl = `${apiBaseUrl}${encodeURIComponent(targetStation)}&type=json`;
+                // 换向时追加o=2参数
+                if(isReverse) apiUrl += `&o=2`;
+                const res = await fetch(apiUrl);
+                const result = await res.json();
+                if(result.code === 200){
+                    globalBus9Data = result.data.filter(item => item.lines === "9路" && parseInt(item.surplus) > 0);
+                    return {status:true, time:result.time, count:globalBus9Data.length};
+                }else{
+                    return {status:false, count:0};
+                }
+            } catch (err) {
+                return {status:false, count:0};
+            }
+        }
+
+        // ===================== 核心规则：车辆永远显示在当前站上方 =====================
+        function updateDirectionIndicator() {
+            if(!isReverse) {
+                // 未换向：行驶方向 陡门头 → 永中
+                directionText.innerHTML = `${lineStart}<span class="arrow"></span>${lineEnd}`;
+            } else {
+                // 已换向：行驶方向 永中 → 陡门头
+                directionText.innerHTML = `${lineEnd}<span class="arrow"></span>${lineStart}`;
+            }
+        }
+
+        function renderStationWithGlobalBus() {
+            stationList.innerHTML = '';
+            const activeIndex = currentStations.indexOf(activeStation);
+            if(activeIndex === -1) return;
+
+            currentStations.forEach((stationName, index) => {
+                const isSpecial = specialStations.includes(stationName);
+                const isActive = stationName === activeStation;
+                const stationItem = document.createElement('div');
+                stationItem.className = `station-item ${isSpecial ? 'special' : ''} ${isActive ? 'active' : ''} ${stationName.includes('BRT') ? 'brt' : ''}`;
+                stationItem.dataset.name = stationName;
+                stationItem.dataset.index = index;
+
+                // ===================== 终极核心逻辑 =====================
+                let surplusToActive = 0;
+                // 核心规则：只在 当前站上方（index < activeIndex）的站点 显示车辆
+                if (index < activeIndex) {
+                    if(!isReverse) {
+                        // 未换向：剩余站数 = activeIndex - index （朝永中方向）
+                        surplusToActive = activeIndex - index;
+                    } else {
+                        // 已换向：剩余站数 = activeIndex - index （朝陡门头方向）
+                        surplusToActive = activeIndex - index;
+                    }
+                } else {
+                    // 当前站及下方站点 不显示车辆
+                    surplusToActive = -1;
+                }
+                // 过滤无效值，只匹配接口返回的surplus
+                surplusToActive = surplusToActive >= 0 ? surplusToActive : -1;
+
+                // 匹配车辆图标
+                let busIconsHtml = '<div class="bus-icons-global">';
+                let busCount = 0;
+                globalBus9Data.forEach(bus => {
+                    if(parseInt(bus.surplus) === surplusToActive) {
+                        busCount++;
+                        busIconsHtml += `<div class="bus-icon-single">🚌</div>`;
+                    }
+                });
+                busIconsHtml += `</div>`;
+
+                stationItem.innerHTML = `${busCount > 0 ? busIconsHtml : ''}<div class="station-name">${stationName}</div>`;
+
+                // 点击站点事件
+                stationItem.addEventListener('click', async function(){
+                    document.querySelectorAll('.station-item').forEach(item => item.classList.remove('active'));
+                    this.classList.add('active');
+                    activeStation = stationName;
+                    updateTime.innerHTML = `正在查询【${stationName}】实时数据...`;
+                    const res = await getGlobalBusData(stationName);
+                    renderStationWithGlobalBus();
+                    renderBusInfoBlocks(globalBus9Data, res.time);
+                    updateTime.innerHTML = `共${res.count}辆公交运行 ✔ 更新时间：${res.time}`;
+                });
+
+                stationList.appendChild(stationItem);
+                if(index < currentStations.length - 1) {
+                    const line = document.createElement('div');
+                    line.className = 'station-line';
+                    stationList.appendChild(line);
+                }
+            });
+
+            // 页面加载后自动滚动到方山头站点
+            const defaultItem = document.querySelector(`.station-item[data-name="${defaultStation}"]`);
+            if(defaultItem) {
+                defaultItem.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+        }
+
+        // 右侧信息渲染
+        function renderBusInfoBlocks(busData, updateTime) {
+            if(busData.length === 0) {
+                busInfoWrap.innerHTML = `<div class="bus-empty">暂无9路公交运行数据</div>`;
+                return;
+            }
+            const sortedBus = busData.sort((a, b) => parseInt(a.surplus) - parseInt(b.surplus));
+            let html = '';
+            sortedBus.forEach(bus => {
+                const surplus = parseInt(bus.surplus);
+                const level = surplus <=2 ? 'near' : surplus <=5 ? 'middle' : 'far';
+                const travelTime = bus.travelTime ? `${bus.travelTime}分钟` : '暂无数据';
+                html += `
+                <div class="bus-info-item ${level}">
+                    <div class="bus-info-line">9路公交</div>
+                    <div class="bus-info-surplus">剩余 ${surplus} 站</div>
+                    <div class="bus-info-travel">预计到站：${travelTime}</div>
+                    <div class="bus-info-time">数据更新：${updateTime}</div>
+                </div>`;
+            });
+            busInfoWrap.innerHTML = html;
+        }
+
+        // ===================== 定时刷新功能 =====================
+        // 启动定时刷新
+        function startRefresh() {
+            if (refreshInterval) clearInterval(refreshInterval); // 避免重复创建定时器
+            refreshInterval = setInterval(async () => {
+                const res = await getGlobalBusData(activeStation);
+                renderStationWithGlobalBus();
+                renderBusInfoBlocks(globalBus9Data, res.time);
+                updateTime.innerHTML = `共${res.count}辆公交运行 ✔ 更新时间：${res.time}`;
+            }, REFRESH_INTERVAL_TIME);
+            isRefreshing = true;
+            refreshTip.textContent = `✅ 自动刷新中（30秒/次）`;
+            refreshBtn.textContent = `暂停刷新`;
+            refreshBtn.classList.remove('pause');
+        }
+
+        // 停止定时刷新
+        function stopRefresh() {
+            clearInterval(refreshInterval);
+            refreshInterval = null;
+            isRefreshing = false;
+            refreshTip.textContent = `⏸️ 已暂停自动刷新`;
+            refreshBtn.textContent = `恢复刷新`;
+            refreshBtn.classList.add('pause');
+        }
+
+        // 切换刷新状态
+        refreshBtn.addEventListener('click', () => {
+            if (isRefreshing) {
+                stopRefresh();
+            } else {
+                startRefresh();
+            }
+        });
+
+        // 渲染初始站点列表 + 启动刷新
+        function renderPureStation() {
+            updateDirectionIndicator();
+            renderStationWithGlobalBus();
+            // 页面加载后自动请求方山头数据
+            getGlobalBusData(defaultStation).then(res => {
+                renderStationWithGlobalBus();
+                renderBusInfoBlocks(globalBus9Data, res.time);
+                updateTime.innerHTML = `共${res.count}辆公交运行 ✔ 更新时间：${res.time}`;
+                // 数据加载完成后启动定时刷新
+                startRefresh();
+            });
+        }
+
+        // 换向按钮事件
+        reverseBtn.addEventListener('click', () => {
+            isReverse = !isReverse;
+            currentStations = isReverse ? [...stationData].reverse() : [...stationData];
+            activeStation = defaultStation; // 换向之后默认还是选中方山头
+            busInfoWrap.innerHTML = `<div class="bus-empty">正在加载数据...</div>`;
+            updateDirectionIndicator();
+            // 换向之后重新请求方山头数据并重启刷新
+            getGlobalBusData(defaultStation).then(res => {
+                renderStationWithGlobalBus();
+                renderBusInfoBlocks(globalBus9Data, res.time);
+                updateTime.innerHTML = `共${res.count}辆公交运行 ✔ 更新时间：${res.time}`;
+                // 重启定时刷新
+                if (isRefreshing) startRefresh();
+            });
+            reverseBtn.textContent = isReverse ? '点击还原 ↔' : '点击换向 ↔';
+        });
+
+        // 初始化：页面加载完成直接渲染+请求数据
+        window.onload = () => {
+            renderPureStation();
+        };
+
+        // 页面关闭时清除定时器，避免内存泄漏
+        window.onbeforeunload = () => {
+            if (refreshInterval) clearInterval(refreshInterval);
+        };
+    </script>
+</body>
+</html>
